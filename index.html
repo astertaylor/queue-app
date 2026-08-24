@@ -886,18 +886,25 @@ function isBlocked(task){
   });
 }
 
-// A task is highlighted if the user pinned it explicitly (true/false), or,
-// absent an explicit choice, if it's due today.
-function isDueToday(task){
+// A task due today or overdue auto-highlights, but a pin/un-pin made on or
+// after its due date still overrides that (so you can un-highlight it and it
+// stays that way). A pin/un-pin made *before* the due date is stale once the
+// task becomes due — it shouldn't keep suppressing the highlight forever.
+function isDueOrOverdue(task){
   const d = daysUntil(task);
-  return d !== null && d >= 0 && d < 1;
+  return d !== null && d < 1;
 }
 function isHighlighted(task){
-  if(task.highlighted !== undefined) return !!task.highlighted;
+  const dueOrOverdue = isDueOrOverdue(task);
+  if(task.highlighted !== undefined){
+    const stale = dueOrOverdue && task.dueDate && task.highlightSetOn && task.highlightSetOn < task.dueDate;
+    if(!stale) return !!task.highlighted;
+  }
+  if(dueOrOverdue) return true;
   // A repeating task is only ever visible once its due date has arrived (see isBlocked),
   // so any visible instance should default to highlighted rather than just today's.
   if(task.recurs) return true;
-  return isDueToday(task);
+  return false;
 }
 
 /* ---------- Rendering ---------- */
@@ -1318,6 +1325,7 @@ function toggleHighlight(id){
   const t = tasks.find(x => x.id === id);
   if(!t) return;
   t.highlighted = !isHighlighted(t);
+  t.highlightSetOn = new Date().toISOString().slice(0,10);
   saveTasks(tasks);
   render();
 }
@@ -1331,6 +1339,7 @@ function spawnNextRecurrence(t){
     prereqIds: [], // independent prerequisites per spec
     startDate: null, // a stale start-date gate from the prior occurrence shouldn't carry forward
     highlighted: undefined, // let the next occurrence re-default to highlighted, not inherit a prior un-pin
+    highlightSetOn: undefined,
     dueDate: nextRecurDate(t.dueDate, t.recurFreq)
   };
   tasks.push(next);
