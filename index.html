@@ -267,6 +267,7 @@
   .field{margin-bottom:14px;}
   .field label{display:block;font-size:12px;font-weight:700;color:var(--text-dim);margin-bottom:6px;letter-spacing:0.02em;}
   .field input[type=text],
+  .field input[type=password],
   .field input[type=number],
   .field input[type=date],
   .field input[type=time],
@@ -371,6 +372,16 @@
 
   .icon-btn{background:none;border:none;color:var(--text-dim);padding:6px;display:flex;align-items:center;}
   .icon-btn svg{width:19px;height:19px;}
+  /* Sync button: the dot's colour shows sync state */
+  #syncBtn{position:relative;flex:0 0 auto;}
+  #syncBtn .sync-dot{position:absolute;right:3px;bottom:4px;width:7px;height:7px;border-radius:50%;background:transparent;}
+  #syncBtn.sync-ok .sync-dot{background:var(--done);}
+  #syncBtn.sync-busy .sync-dot{background:var(--amber);}
+  #syncBtn.sync-offline .sync-dot{background:var(--text-faint);}
+  #syncBtn.sync-error .sync-dot{background:var(--overdue);}
+  .sync-help{font-size:13px;color:var(--text-dim);line-height:1.5;margin:-8px 0 14px;}
+  .sync-status{font-size:12.5px;color:var(--text-dim);margin:0 0 4px;word-break:break-word;}
+  .sync-status.err{color:var(--overdue);}
 
   ::-webkit-scrollbar{width:0;height:0;}
 
@@ -393,6 +404,10 @@
     <button class="chip" data-filter="done">Done</button>
     <button class="icon-btn" id="weightBtn" style="margin-left:auto;flex:0 0 auto;" aria-label="Priority settings">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.65 1.65 0 005 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06A1.65 1.65 0 009 4.6a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+    </button>
+    <button class="icon-btn" id="syncBtn" aria-label="Sync settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 10h-1.26A8 8 0 109 20h9a5 5 0 000-10z"/></svg>
+      <span class="sync-dot"></span>
     </button>
   </div>
   <div class="hidden-toggle-row" id="hiddenToggleRow">
@@ -615,6 +630,42 @@
   </div>
 </div>
 
+<!-- GitHub sync settings -->
+<div class="modal-backdrop" id="syncModalBackdrop">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-handle"></div>
+      <h2>Sync with GitHub</h2>
+    </div>
+    <p class="sync-help">Keeps a copy of your tasks, projects and priority settings in one file in a private GitHub repo, so they can be read and edited from elsewhere. Changes on either side are merged. These settings, including the token, are stored only on this device.</p>
+    <div class="field">
+      <label for="s-repo">Repo (owner/name)</label>
+      <input type="text" id="s-repo" placeholder="astertaylor/queue-data" autocomplete="off" autocapitalize="off" spellcheck="false">
+    </div>
+    <div class="field">
+      <label for="s-path">File path</label>
+      <input type="text" id="s-path" placeholder="tasks.json" autocomplete="off" autocapitalize="off" spellcheck="false">
+    </div>
+    <div class="field">
+      <label for="s-branch">Branch (optional, blank = default)</label>
+      <input type="text" id="s-branch" placeholder="main" autocomplete="off" autocapitalize="off" spellcheck="false">
+    </div>
+    <div class="field">
+      <label for="s-token">Fine-grained token (Contents: read and write, this repo only)</label>
+      <input type="password" id="s-token" placeholder="github_pat_…" autocomplete="off" autocapitalize="off" spellcheck="false">
+    </div>
+    <p class="sync-status" id="syncStatusText"></p>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" id="cancelSyncBtn">Cancel</button>
+      <button class="btn btn-primary" id="saveSyncBtn">Save &amp; sync</button>
+    </div>
+    <div class="modal-actions" id="syncOffRow" style="display:none;">
+      <button class="btn btn-secondary" id="syncNowBtn">Sync now</button>
+      <button class="btn btn-danger" id="syncOffBtn">Turn off sync</button>
+    </div>
+  </div>
+</div>
+
 <!-- Priority settings -->
 <div class="weight-settings" id="weightSettings">
   <div class="weight-card">
@@ -692,6 +743,7 @@
   </div>
 </div>
 
+<script src="sync.js"></script>
 <script>
 /* ---------- Storage ---------- */
 const STORE_KEY = 'queue_tasks_v1';
@@ -703,22 +755,31 @@ const PALETTE = ['#FFFFFF','#FF4242','#FFA500','#00B442','#4169FF','#725CAD','#F
 function loadTasks(){
   try{ return JSON.parse(localStorage.getItem(STORE_KEY)) || []; }catch(e){ return []; }
 }
-function saveTasks(t){ localStorage.setItem(STORE_KEY, JSON.stringify(t)); }
+function saveTasks(t){
+  // Stamp updatedAt on new/changed tasks (used to settle sync conflicts).
+  QueueSync.stampChanges(loadTasks(), t);
+  localStorage.setItem(STORE_KEY, JSON.stringify(t));
+  scheduleSync();
+}
 function loadProjects(){
   try{ return JSON.parse(localStorage.getItem(PROJ_KEY)) || []; }catch(e){ return []; }
 }
-function saveProjects(p){ localStorage.setItem(PROJ_KEY, JSON.stringify(p)); }
+function saveProjects(p){
+  QueueSync.stampChanges(loadProjects(), p);
+  localStorage.setItem(PROJ_KEY, JSON.stringify(p));
+  scheduleSync();
+}
 function loadWeight(){
   const w = parseFloat(localStorage.getItem(WEIGHT_KEY));
   return isNaN(w) ? 0.5 : w;
 }
-function saveWeight(w){ localStorage.setItem(WEIGHT_KEY, String(w)); }
+function saveWeight(w){ localStorage.setItem(WEIGHT_KEY, String(w)); scheduleSync(); }
 const PARAM_KEY_PREFIX = 'queue_param_v1_';
 function loadParam(name, fallback){
   const v = parseFloat(localStorage.getItem(PARAM_KEY_PREFIX + name));
   return isNaN(v) ? fallback : v;
 }
-function saveParam(name, v){ localStorage.setItem(PARAM_KEY_PREFIX + name, String(v)); }
+function saveParam(name, v){ localStorage.setItem(PARAM_KEY_PREFIX + name, String(v)); scheduleSync(); }
 
 let tasks = loadTasks();
 let projects = loadProjects();
@@ -1691,7 +1752,14 @@ document.getElementById('saveTaskBtn').addEventListener('click', () => {
 
   if(editingTaskId){
     const t = tasks.find(x => x.id === editingTaskId);
-    Object.assign(t, {title, dueDate, dueTime, durationMin, projectId, backburner, recurs, recurFreq, prereqIds, notes, startDate});
+    const fields = {title, dueDate, dueTime, durationMin, projectId, backburner, recurs, recurFreq, prereqIds, notes, startDate};
+    if(t){
+      Object.assign(t, fields);
+    } else {
+      // The task was deleted elsewhere (via sync) while this form was open:
+      // keep the edit rather than lose it.
+      tasks.push({id: editingTaskId, ...fields, done:false, completedAt:null, createdAt: Date.now()});
+    }
   } else {
     tasks.push({
       id: uid(), title, dueDate, dueTime, durationMin, projectId,
@@ -1899,8 +1967,156 @@ document.getElementById('closeWeightBtn').addEventListener('click', () => {
   render();
 });
 
+/* ---------- GitHub sync (see sync.js for the merge logic) ---------- */
+// Declared with var/function so saveTasks()/saveProjects(), which can run
+// before this point (first-run seeding, render), can safely call scheduleSync().
+var SYNC_CFG_KEY = 'queue_sync_cfg_v1';    // {repo, path, branch, token, enabled}
+var SYNC_BASE_KEY = 'queue_sync_base_v1';  // {key, sha, state}: the file as of the last successful sync
+var syncTimer = null, syncRunning = false, syncAgain = false;
+var syncStatus = {kind: 'off', msg: ''};
+
+function loadSyncCfg(){
+  try{ return JSON.parse(localStorage.getItem(SYNC_CFG_KEY)) || {}; }catch(e){ return {}; }
+}
+function syncConfigured(){
+  const c = loadSyncCfg();
+  return !!(c.enabled && c.repo && c.token);
+}
+
+// What gets synced: tasks, projects and the five priority settings.
+// (View state such as collapsed groups stays on this device.)
+function getLocalSyncState(){
+  return {
+    tasks: loadTasks(),
+    projects: loadProjects(),
+    settings: {
+      weight: loadWeight(),
+      tau: loadParam('tau', 5),
+      overdueCap: loadParam('overdueCap', 50),
+      undatedGrace: loadParam('undatedGrace', 7),
+      undatedRate: loadParam('undatedRate', 0.5),
+    },
+  };
+}
+
+// Replace local state with a merged one. Writes localStorage directly (not
+// via saveTasks etc.) so it doesn't re-stamp or re-trigger a sync.
+function applyLocalSyncState(st){
+  tasks = st.tasks || [];
+  projects = st.projects || [];
+  localStorage.setItem(STORE_KEY, JSON.stringify(tasks));
+  localStorage.setItem(PROJ_KEY, JSON.stringify(projects));
+  const s = st.settings || {};
+  const num = v => typeof v === 'number' && isFinite(v);
+  if(num(s.weight)){ weight = s.weight; localStorage.setItem(WEIGHT_KEY, String(s.weight)); }
+  if(num(s.tau)){ TAU = s.tau; localStorage.setItem(PARAM_KEY_PREFIX + 'tau', String(s.tau)); }
+  if(num(s.overdueCap)){ OVERDUE_CAP = s.overdueCap; localStorage.setItem(PARAM_KEY_PREFIX + 'overdueCap', String(s.overdueCap)); }
+  if(num(s.undatedGrace)){ UNDATED_GRACE = s.undatedGrace; localStorage.setItem(PARAM_KEY_PREFIX + 'undatedGrace', String(s.undatedGrace)); }
+  if(num(s.undatedRate)){ UNDATED_RATE = s.undatedRate; localStorage.setItem(PARAM_KEY_PREFIX + 'undatedRate', String(s.undatedRate)); }
+  render();
+}
+
+var syncIO = {
+  getLocal: getLocalSyncState,
+  applyLocal: applyLocalSyncState,
+  getBase: () => { try{ return JSON.parse(localStorage.getItem(SYNC_BASE_KEY)); }catch(e){ return null; } },
+  setBase: (state, sha, key) => localStorage.setItem(SYNC_BASE_KEY, JSON.stringify({key, sha, state})),
+  fetch: (...args) => fetch(...args),
+};
+
+function setSyncStatus(kind, msg){
+  syncStatus = {kind, msg: msg || ''};
+  const btn = document.getElementById('syncBtn');
+  if(btn){
+    btn.classList.remove('sync-ok','sync-busy','sync-offline','sync-error');
+    if(kind !== 'off') btn.classList.add('sync-' + kind);
+  }
+  const el = document.getElementById('syncStatusText');
+  if(el){
+    const labels = {off: 'Sync is off.', ok: 'Synced', busy: 'Syncing…', offline: 'Offline: changes are saved on this device and will sync when you are back online.', error: 'Sync problem: '};
+    el.textContent = (labels[kind] || '') + (msg ? (kind === 'ok' ? ' ' + msg : msg) : '');
+    el.classList.toggle('err', kind === 'error');
+  }
+}
+
+// Called after every local save; waits for a quiet moment, then syncs.
+function scheduleSync(delay){
+  if(!syncConfigured()) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(runSync, delay == null ? 1500 : delay);
+}
+
+async function runSync(){
+  if(!syncConfigured()){ setSyncStatus('off'); return; }
+  if(!navigator.onLine){ setSyncStatus('offline'); return; }
+  if(syncRunning){ syncAgain = true; return; }   // one at a time; rerun after
+  syncRunning = true;
+  setSyncStatus('busy');
+  try{
+    await QueueSync.syncOnce(loadSyncCfg(), syncIO);
+    setSyncStatus('ok', 'at ' + new Date().toLocaleTimeString([], {hour:'numeric', minute:'2-digit'}));
+  }catch(e){
+    setSyncStatus(navigator.onLine ? 'error' : 'offline', navigator.onLine ? (e.message || String(e)) : '');
+  }finally{
+    syncRunning = false;
+    if(syncAgain){ syncAgain = false; runSync(); }
+  }
+}
+
+// Pull changes made elsewhere when the app comes back to the foreground.
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') runSync(); });
+window.addEventListener('online', () => runSync());
+
+/* Sync settings modal */
+const syncModalBackdrop = document.getElementById('syncModalBackdrop');
+
+function normalizeRepo(v){
+  return String(v || '').trim()
+    .replace(/^https?:\/\/(www\.)?github\.com\//i, '')
+    .replace(/\.git$/i, '').replace(/\/+$/, '');
+}
+
+document.getElementById('syncBtn').addEventListener('click', () => {
+  const c = loadSyncCfg();
+  document.getElementById('s-repo').value = c.repo || '';
+  document.getElementById('s-path').value = c.path || 'tasks.json';
+  document.getElementById('s-branch').value = c.branch || '';
+  document.getElementById('s-token').value = c.token || '';
+  document.getElementById('syncOffRow').style.display = syncConfigured() ? 'flex' : 'none';
+  setSyncStatus(syncStatus.kind, syncStatus.msg);
+  syncModalBackdrop.classList.add('open');
+});
+document.getElementById('cancelSyncBtn').addEventListener('click', () => syncModalBackdrop.classList.remove('open'));
+
+document.getElementById('saveSyncBtn').addEventListener('click', async () => {
+  const repo = normalizeRepo(document.getElementById('s-repo').value);
+  const path = document.getElementById('s-path').value.trim().replace(/^\/+/, '') || 'tasks.json';
+  const branch = document.getElementById('s-branch').value.trim();
+  const token = document.getElementById('s-token').value.trim();
+  if(!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)){ setSyncStatus('error', 'Repo should look like owner/name.'); return; }
+  if(!token){ setSyncStatus('error', 'Enter a token.'); return; }
+  localStorage.setItem(SYNC_CFG_KEY, JSON.stringify({repo, path, branch, token, enabled: true}));
+  document.getElementById('syncOffRow').style.display = 'flex';
+  // First sync: if the file doesn't exist yet, this uploads what's on the
+  // phone; if it does, the two are merged. Nothing local is deleted.
+  await runSync();
+  if(syncStatus.kind === 'ok') syncModalBackdrop.classList.remove('open');
+});
+
+document.getElementById('syncNowBtn').addEventListener('click', () => runSync());
+
+document.getElementById('syncOffBtn').addEventListener('click', () => {
+  const c = loadSyncCfg();
+  // Keep repo/path for convenience; forget the token. Local tasks stay as they are.
+  localStorage.setItem(SYNC_CFG_KEY, JSON.stringify({repo: c.repo, path: c.path, branch: c.branch, enabled: false}));
+  clearTimeout(syncTimer);
+  document.getElementById('s-token').value = '';
+  document.getElementById('syncOffRow').style.display = 'none';
+  setSyncStatus('off');
+});
+
 /* ---------- Close modals on backdrop tap ---------- */
-[taskModalBackdrop, projModalBackdrop, projEditModalBackdrop, projConfirmBackdrop, weightSettings].forEach(bd => {
+[taskModalBackdrop, projModalBackdrop, projEditModalBackdrop, projConfirmBackdrop, weightSettings, syncModalBackdrop].forEach(bd => {
   bd.addEventListener('click', (e) => { if(e.target === bd) bd.classList.remove('open'); });
 });
 
@@ -1942,6 +2158,7 @@ document.querySelectorAll('.modal-header').forEach(enableSwipeToDismiss);
 
 /* ---------- Init ---------- */
 render();
+runSync(); // pull the latest from GitHub on open (shows "off" if sync isn't set up)
 
 /* ---------- Service worker registration ---------- */
 document.getElementById('updateReloadBtn').addEventListener('click', () => location.reload());

@@ -1,8 +1,9 @@
-const CACHE_NAME = 'queue-cache-v0.14';
+const CACHE_NAME = 'queue-cache-v0.15';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
+  './sync.js',
   './icon-192.png',
   './icon-512.png',
   './icon-maskable-192.png',
@@ -26,6 +27,9 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
+  // Only cache this app's own files. API calls (GitHub sync) must always go
+  // to the network, never be answered from the cache.
+  if (event.request.method !== 'GET' || new URL(event.request.url).origin !== self.location.origin) return;
   event.respondWith(
     caches.match(event.request).then((cached) => {
       return cached || fetch(event.request).then((resp) => {
